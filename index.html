@@ -97,7 +97,73 @@ const serviceMenu=[
 ];
 function openBooking(){const opts=serviceMenu.map(([n,p])=>`<option value="${esc(n)}" data-price="${p}">${esc(n)} — ${p ? 'from ₹'+p.toLocaleString('en-IN') : 'quote after inspection'}</option>`).join('');const extras=serviceMenu.slice(3).map(([n,p])=>`<label class="addonChoice"><input type="checkbox" name="addons" value="${esc(n)}" data-price="${p}" onchange="updateEstimate()"><span>${esc(n)} <b style="color:var(--gold2)">${p ? '+₹'+p.toLocaleString('en-IN') : 'custom quote'}</b></span></label>`).join('');openModal(`<div class="eyebrow">RESERVE YOUR VISIT</div><h2 style="font:600 30px 'Playfair Display'">Book an appointment</h2><p class="muted">Choose your main service and any optional add-ons. Ceramic coating and PPF require an inspection before a final quote.</p><form onsubmit="submitBooking(event)"><div class="formgrid"><div class="field"><label>Your name</label><input name="name" required placeholder="Full name"></div><div class="field"><label>Mobile number</label><input name="phone" required inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="10-digit mobile"></div><div class="field"><label>Vehicle type</label><select name="vehicle"><option>Hatchback</option><option>Sedan</option><option>SUV</option><option>Luxury / other</option></select></div><div class="field"><label>Registration number</label><input name="reg" required placeholder="RJ XX XX XXXX"></div><div class="field"><label>Main service</label><select name="service" id="mainService" onchange="updateEstimate()">${opts}</select></div><div class="field"><label>Preferred date</label><input name="date" type="date" min="${new Date().toISOString().slice(0,10)}" required></div><div class="field"><label>Preferred time</label><select name="time"><option>9:00 AM</option><option>10:00 AM</option><option>11:00 AM</option><option>12:00 PM</option><option>2:00 PM</option><option>3:00 PM</option><option>4:00 PM</option><option>5:00 PM</option></select></div></div><h3 style="font:600 21px 'Playfair Display';margin:20px 0 10px">Optional add-ons</h3><div class="addonGrid" style="grid-template-columns:repeat(2,1fr)">${extras}</div><div class="estimate"><span>Estimated starting total</span><strong id="bookingEstimate">₹299</strong></div><p class="notice">Prices are starting estimates for hatchbacks. Final quote is confirmed after vehicle inspection. This demo stores requests only in this browser; it does not lock a live slot.</p><button class="btn" type="submit">SEND BOOKING REQUEST</button></form>`)}
 function updateEstimate(){const main=document.getElementById('mainService');if(!main)return;let total=Number(main.selectedOptions[0].dataset.price||0),quote=Number(main.selectedOptions[0].dataset.price||0)===0;document.querySelectorAll('input[name="addons"]:checked').forEach(x=>{const v=Number(x.dataset.price||0);total+=v;if(v===0)quote=true});const out=document.getElementById('bookingEstimate');if(out)out.textContent=quote&&total===0?'Quote after inspection':'₹'+total.toLocaleString('en-IN')+'+'+(quote?' + inspection quote':'')}
-function submitBooking(e){e.preventDefault();let fd=new FormData(e.target),d=Object.fromEntries(fd);d.addons=fd.getAll('addons');let main=document.getElementById('mainService');d.estimate=Number(main.selectedOptions[0].dataset.price||0)+Array.from(document.querySelectorAll('input[name="addons"]:checked')).reduce((a,x)=>a+Number(x.dataset.price||0),0);d.quoteRequired=(Number(main.selectedOptions[0].dataset.price||0)===0)||Array.from(document.querySelectorAll('input[name="addons"]:checked')).some(x=>Number(x.dataset.price||0)===0);state.bookings.push({...d,id:'WV'+Date.now(),status:'Requested'});save();closeModal();alert('Demo booking request saved in this browser. '+(d.quoteRequired?'A final quote is required after inspection. ':'Estimated starting total: ₹'+d.estimate.toLocaleString('en-IN')+'. ')+'No live appointment has been confirmed.');}
+  async function submitBooking(e) {
+  e.preventDefault();
+
+  const form = e.target;
+  const fd = new FormData(form);
+  const d = Object.fromEntries(fd);
+  const main = document.getElementById('mainService');
+  const selected = main.selectedOptions[0];
+
+  const checkedAddons = Array.from(
+    form.querySelectorAll('input[name="addons"]:checked')
+  );
+
+  d.addons = fd.getAll('addons');
+
+  const basePrice = Number(selected.dataset.price || 0);
+  d.estimate = basePrice + checkedAddons.reduce(
+    (sum, item) => sum + Number(item.dataset.price || 0), 0
+  );
+
+  d.quoteRequired = basePrice === 0 ||
+    checkedAddons.some(item => Number(item.dataset.price || 0) === 0);
+
+  const payload = {
+    customer_name: d.name.trim(),
+    phone: d.phone.trim(),
+    vehicle: `${d.vehicle} - ${d.reg.trim()}`,
+    service: d.service,
+    booking_date: d.date,
+    booking_time: d.time
+  };
+
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  button.textContent = 'SUBMITTING...';
+
+  try {
+    const response = await fetch('/api/bookings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    const result = await response.json().catch(() => ({}));
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.error || 'Booking could not be saved');
+    }
+
+    state.bookings.push({
+      ...d,
+      id: result.bookingId,
+      status: 'Pending'
+    });
+
+    save();
+    closeModal();
+
+    alert('Booking request received! Our team will contact you to confirm your appointment.');
+
+  } catch (error) {
+    console.error(error);
+    alert('Booking could not be submitted. Please try again.');
+    button.disabled = false;
+    button.textContent = 'SEND BOOKING REQUEST';
+  }
+  }
 function buyPlan(plan,price){state.plan=plan;openModal(`<div class="eyebrow">WASHVERO CLUB</div><h2 style="font:600 30px 'Playfair Display'">${plan} membership</h2><div class="price">₹${price.toLocaleString('en-IN')}<span> / month</span></div><p class="muted">Enter your number to begin the membership enquiry.</p><div class="field"><label>Mobile number</label><input id="buyPhone" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number"></div><div class="notice">Demo checkout only. No payment will be collected. Live purchases require secure server-side payment integration.</div><button class="btn" onclick="alert('This is a prototype. Connect a verified payment gateway to activate purchases.');closeModal()">CONTINUE</button>`)}
 function showPublic(){document.getElementById('public').classList.remove('hidden');document.getElementById('portal').classList.remove('active');document.getElementById('admin').classList.remove('active');window.scrollTo(0,0)}
 function showPortal(which){closeNav();document.getElementById('public').classList.add('hidden');document.getElementById('portal').classList.toggle('active',which==='customer');document.getElementById('admin').classList.toggle('active',which==='admin');if(which==='customer'){document.getElementById('portalTitle').textContent='Customer portal';customerTab('overview')}else adminTab('appointments');window.scrollTo(0,0)}
