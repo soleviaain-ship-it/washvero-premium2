@@ -1,0 +1,9 @@
+{
+  "name": "washvero-premium",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "node-appwrite": "17.0.0"
+  }
+}
